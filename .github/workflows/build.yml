@@ -1,0 +1,65 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform
+        run: flutter create --platforms=android --org com.salahiyati --project-name salahiyati .
+
+      - name: Apply native source and Android visibility
+        shell: bash
+        run: |
+          mkdir -p android/app/src/main/kotlin/com/salahiyati/salahiyati
+          cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/salahiyati/salahiyati/MainActivity.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          if marker not in s:
+              raise SystemExit("Unexpected Android manifest format")
+          s = s.replace(marker, marker + '\\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />', 1)
+          s = s.replace('android:label="salahiyati"', 'android:label="صلاحياتي"')
+          p.write_text(s)
+          PY
+          rm -rf test
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: salahiyati-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
